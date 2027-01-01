@@ -106,6 +106,7 @@ pub mod file_trait;
 pub mod helper;
 pub mod io_loop;
 pub mod screenshot;
+mod tailscale;
 
 pub const MILLI1: Duration = Duration::from_millis(1);
 pub const SEC30: Duration = Duration::from_secs(30);
@@ -436,6 +437,7 @@ impl Client {
         if config::is_incoming_only() && !is_switch_sides_back(conn_type, &interface).await {
             bail!("Incoming only mode");
         }
+        interface.get_lch().write().unwrap().tailscale_addr = None;
         // to-do: remember the port for each peer, so that we can retry easier
         if hbb_common::is_ip_str(peer) {
             return Ok((
@@ -464,6 +466,20 @@ impl Client {
                 (0, "".to_owned()),
                 false,
             ));
+        }
+
+        // A MagicDNS name, short or full, is dialed directly; anything else stays a peer ID.
+        if !interface.is_force_relay() && interface.get_lch().read().unwrap().other_server.is_none()
+        {
+            if let Some(addr) = tailscale::resolve(peer).await {
+                let conn = connect_tcp_local(addr, None, CONNECT_TIMEOUT).await?;
+                interface.get_lch().write().unwrap().tailscale_addr = Some(addr);
+                return Ok((
+                    (conn, true, None, None, "TCP"),
+                    (0, "".to_owned()),
+                    false,
+                ));
+            }
         }
 
         let other_server = interface.get_lch().read().unwrap().other_server.clone();
@@ -2849,6 +2865,8 @@ struct ConnToken {
 #[derive(Default)]
 pub struct LoginConfigHandler {
     id: String,
+    // Set while `id` is a name that was dialed at this Tailscale address.
+    tailscale_addr: Option<SocketAddr>,
     pub conn_type: ConnType,
     pub is_terminal_admin: bool,
     hash: Hash,
@@ -3877,7 +3895,8 @@ impl LoginConfigHandler {
             Default::default()
         };
         let mut lr = LoginRequest {
-            username: pure_id,
+            // The controlled side takes an address as direct access, but not a bare name.
+            username: self.tailscale_addr.map_or(pure_id, |addr| addr.to_string()),
             password: password.into(),
             my_id,
             my_name: display_name,
@@ -3982,6 +4001,10 @@ impl LoginConfigHandler {
 
     pub fn get_id(&self) -> &str {
         &self.id
+    }
+
+    pub fn is_tailscale_direct(&self) -> bool {
+        self.tailscale_addr.is_some()
     }
 
     pub fn get_key_terminal_service_id(&self) -> &'static str {

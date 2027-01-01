@@ -244,7 +244,9 @@ impl<T: InvokeUiSession> Remote<T> {
                 };
                 self.handler
                     .set_connection_type(is_secured, direct, stream_type); // flutter -> connection_ready
+                let is_tailscale = self.handler.get_lch().read().unwrap().is_tailscale_direct();
                 if !is_secured
+                    && !is_tailscale
                     && !crate::common::is_direct_ip_access(&self.handler.get_id())
                     && !client::confirm_insecure_connection(&self.handler, &mut self.receiver).await
                 {

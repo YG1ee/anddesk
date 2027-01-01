@@ -52,7 +52,7 @@ impl Session {
         secured: bool,
         key: Option<&[u8]>,
     ) -> ResultType<Self> {
-        if crate::common::is_direct_ip_access(login.get_id()) {
+        if login.is_tailscale_direct() || crate::common::is_direct_ip_access(login.get_id()) {
             return Ok(Self {
                 credentials: Some(Credentials::direct_ip(login.get_id())),
                 ..Default::default()
