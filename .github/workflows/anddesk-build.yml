@@ -1,0 +1,95 @@
+name: AndDesk Build
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  # r28c, the NDK_VERSION of flutter-build.yml, as sdkmanager names it.
+  NDK_REVISION: "28.2.13676358"
+  # Keep in sync with ANDROID_FLUTTER_VERSION in flutter-build.yml; build-apks.sh checks it.
+  FLUTTER_VERSION: "3.24.5"
+
+jobs:
+  build:
+    name: build AndDesk arm64 apk
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Free Disk Space (Ubuntu)
+        uses: jlumbroso/free-disk-space@54081f138730dfa15788a46383842cd2f914a1be # v1.3.1
+        with:
+          tool-cache: false
+          android: false
+          dotnet: true
+          haskell: true
+          large-packages: false
+          docker-images: true
+          swap-storage: false
+
+      - name: Checkout source code
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
+          submodules: recursive
+
+      - name: Write signing key
+        env:
+          SIGNING_KEY: ${{ secrets.ANDDESK_SIGNING_KEY }}
+          KEY_STORE_PASSWORD: ${{ secrets.ANDDESK_KEY_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDDESK_KEY_ALIAS }}
+        run: |
+          if [ -z "$SIGNING_KEY" ] || [ -z "$KEY_STORE_PASSWORD" ]; then
+            echo "::error::Set the ANDDESK_SIGNING_KEY and ANDDESK_KEY_STORE_PASSWORD secrets"
+            exit 1
+          fi
+          umask 077
+          mkdir -p keys
+          printf '%s' "$SIGNING_KEY" | base64 -d > keys/release.jks
+          {
+            echo "export JKS_PATH=keys/release.jks"
+            printf 'export JKS_PASSWORD=%q\n' "$KEY_STORE_PASSWORD"
+            printf 'export JKS_ALIAS=%q\n' "$KEY_ALIAS"
+          } > keys/.env
+
+      - name: Install Android SDK components
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install \
+            "build-tools;36.0.0" "platforms;android-36" "ndk;$NDK_REVISION"
+
+      - name: Install flutter
+        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+        with:
+          channel: "stable"
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+
+      - name: Patch flutter
+        run: |
+          cd "$(dirname "$(dirname "$(which flutter)")")"
+          git apply "$GITHUB_WORKSPACE/.github/patches/flutter_3.24.4_dropdown_menu_enableFilter.diff"
+          git apply "$GITHUB_WORKSPACE/.github/patches/flutter_3.24.5_gradle_9.diff"
+
+      - name: Build APK
+        run: |
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/$NDK_REVISION"
+          ./build-apk.sh
+
+      - name: Remove signing key
+        if: always()
+        run: rm -rf keys
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd build
+          apk=$(echo AndDesk-*-arm64-xxhdpi-ko.apk)
+          sha256sum "$apk" > "$apk.sha256"
+          version=${apk#AndDesk-}
+          version=${version%-arm64-xxhdpi-ko.apk}
+          gh release create "anddesk-v$version-$GITHUB_RUN_NUMBER" "$apk" "$apk.sha256" \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "AndDesk $version ($GITHUB_RUN_NUMBER)" \
+            --notes "SHA-256: \`$(cut -d' ' -f1 "$apk.sha256")\`"
