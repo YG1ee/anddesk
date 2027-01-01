@@ -6,9 +6,11 @@ ANDROID_ABI=$1
 
 # Build RustDesk dependencies for Android using vcpkg.json
 # Required:
-#   1. set VCPKG_ROOT / ANDROID_NDK_HOME path environment variables
+#   1. set VCPKG_ROOT path environment variable (ANDROID_NDK_HOME defaults to the shared SDK)
 #   2. vcpkg initialized
 #   3. ndk, version: r25c or newer
+
+source "$(dirname "${BASH_SOURCE[0]}")/android/env.sh"
 
 if [ -z "${ANDROID_NDK_HOME}" ]; then
 	echo "ERROR: Please set ANDROID_NDK_HOME environment variable" 1>&2

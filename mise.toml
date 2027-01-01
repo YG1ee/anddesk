@@ -1,0 +1,12 @@
+# Keep in sync with ANDROID_FLUTTER_VERSION and the patches in .github/workflows/flutter-build.yml.
+[tools.flutter]
+version = "3.24.5"
+postinstall = '''
+set -e
+cd "$MISE_TOOL_INSTALL_PATH"
+for name in flutter_3.24.4_dropdown_menu_enableFilter flutter_3.24.5_gradle_9; do
+  patch="$MISE_CONFIG_ROOT/.github/patches/$name.diff"
+  # A reinstall can reuse an already patched tree.
+  git apply --reverse --check "$patch" 2>/dev/null || git apply "$patch"
+done
+'''
