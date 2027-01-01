@@ -42,7 +42,7 @@ grep -qx "native-code: 'arm64-v8a'" <<<"$badging" || die "ABI가 arm64-v8a만이
 locales=$(sed -n "s/^locales: //p" <<<"$badging")
 [[ "$locales" == "'--_--' 'ko'" ]] || die "언어 구성이 다름: $locales"
 
-out="build/rustdesk-$version-arm64-xxhdpi-ko.apk"
+out="build/AndDesk-$version-arm64-xxhdpi-ko.apk"
 mv -f "$tmp/signed.apk" "$out"
 echo "APK: $PWD/$out ($(du -h "$out" | cut -f1))"
 echo "설치: adb install -r $PWD/$out"

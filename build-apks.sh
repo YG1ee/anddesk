@@ -210,7 +210,7 @@ for lib in librustdesk libc++_shared libflutter libapp; do
     grep -qxF "lib/arm64-v8a/$lib.so" <<<"$libs" || die "$lib.so 누락"
 done
 
-out="build/rustdesk-$version-arm64-xxhdpi-ko.apks"
+out="build/AndDesk-$version-arm64-xxhdpi-ko.apks"
 mv -f "$tmp/out.apks" "$out"
 echo "APKS: $root/$out ($(du -h "$out" | cut -f1))"
 (cd "$tmp/apks/splits" && du -h -- *.apk)
