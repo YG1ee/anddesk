@@ -58,21 +58,10 @@ fn build_android_ifaddrs() {
 }
 
 fn install_android_deps() {
-    let target_os = std::env::var("CARGO_CFG_TARGET_OS").unwrap();
-    if target_os != "android" {
-        return;
-    }
-    let mut target_arch = std::env::var("CARGO_CFG_TARGET_ARCH").unwrap();
-    if target_arch == "x86_64" {
-        target_arch = "x64".to_owned();
-    } else if target_arch == "x86" {
-        target_arch = "x86".to_owned();
-    } else if target_arch == "aarch64" {
-        target_arch = "arm64".to_owned();
-    } else {
-        target_arch = "arm".to_owned();
-    }
-    let target = format!("{}-android", target_arch);
+    assert_eq!(
+        std::env::var("CARGO_CFG_TARGET_ARCH").as_deref(),
+        Ok("aarch64")
+    );
     let vcpkg_root = std::env::var("VCPKG_ROOT").unwrap();
     let mut path: std::path::PathBuf = vcpkg_root.into();
     if let Ok(vcpkg_root) = std::env::var("VCPKG_INSTALLED_ROOT") {
@@ -80,7 +69,7 @@ fn install_android_deps() {
     } else {
         path.push("installed");
     }
-    path.push(target);
+    path.push("arm64-android");
     println!(
         "cargo:rustc-link-search={}",
         path.join("lib").to_str().unwrap()
@@ -92,19 +81,21 @@ fn install_android_deps() {
 
 fn main() {
     hbb_common::gen_version();
-    install_android_deps();
+    let target_os = std::env::var("CARGO_CFG_TARGET_OS").unwrap();
+    if target_os == "android" {
+        install_android_deps();
+        build_android_ifaddrs();
+        println!("cargo:rerun-if-changed=build.rs");
+        return;
+    }
     #[cfg(all(windows, feature = "inline"))]
     build_manifest();
     #[cfg(windows)]
     build_windows();
-    let target_os = std::env::var("CARGO_CFG_TARGET_OS").unwrap();
     if target_os == "macos" {
         #[cfg(target_os = "macos")]
         build_mac();
         println!("cargo:rustc-link-lib=framework=ApplicationServices");
-    }
-    if target_os == "android" {
-        build_android_ifaddrs();
     }
     println!("cargo:rerun-if-changed=build.rs");
 }

@@ -13,7 +13,7 @@
 #
 # - versionName from https://github.com/rustdesk/rustdesk/releases/download/fdroid-version/rustdesk-version.txt
 # - versionCode from https://github.com/rustdesk/rustdesk/releases/download/fdroid-version/rustdesk-version.txt
-# - Android architecture to build APK for: armeabi-v7a arm64-v8av x86 x86_64
+# - Android architecture to build APK for: arm64-v8a
 # - The build step to execute:
 #
 #   + prebuild: patch sources and do other stuff before the build
@@ -79,24 +79,6 @@ arm64-v8a)
 	RUST_TARGET=aarch64-linux-android
 	RUSTDESK_FEATURES='flutter,hwcodec'
 	;;
-armeabi-v7a)
-	FLUTTER_TARGET=android-arm
-	NDK_TARGET=arm-linux-androideabi
-	RUST_TARGET=armv7-linux-androideabi
-	RUSTDESK_FEATURES='flutter,hwcodec'
-	;;
-x86_64)
-	FLUTTER_TARGET=android-x64
-	NDK_TARGET=x86_64-linux-android
-	RUST_TARGET=x86_64-linux-android
-	RUSTDESK_FEATURES='flutter'
-	;;
-x86)
-	FLUTTER_TARGET=android-x86
-	NDK_TARGET=i686-linux-android
-	RUST_TARGET=i686-linux-android
-	RUSTDESK_FEATURES='flutter'
-	;;
 *)
 	echo "ERROR: Unknown Android ABI '${ANDROID_ABI}'!" >&2
 	exit 1
@@ -112,7 +94,7 @@ fi
 
 # Export necessary variables
 
-export PATH="${PATH}:${HOME}/flutter/bin:${HOME}/depot_tools"
+export PATH="${PATH}:${HOME}/flutter/bin"
 
 export VCPKG_ROOT="${HOME}/vcpkg"
 
@@ -140,12 +122,6 @@ prebuild)
 	FLUTTER_VERSION="$(yq -r \
 		.env.ANDROID_FLUTTER_VERSION \
 		.github/workflows/flutter-build.yml)"
-
-	if [ -z "${FLUTTER_VERSION}" ]; then
-		FLUTTER_VERSION="$(yq -r \
-			.env.FLUTTER_VERSION \
-			.github/workflows/flutter-build.yml)"
-	fi
 
 	# Flutter used to compile Flutter<->Rust bridge files
 
@@ -287,24 +263,6 @@ prebuild)
 
 		popd # ${HOME}
 	fi
-
-	# Install depot-tools for x86
-
-	if [ "${ANDROID_ABI}" = "x86" ]; then
-		if [ ! -d "${HOME}/depot_tools" ]; then
-			pushd "${HOME}"
-
-			git clone \
-				--depth 1 \
-				https://chromium.googlesource.com/chromium/tools/depot_tools.git
-
-			popd # ${HOME}
-		fi
-	fi
-
-	# Patch the RustDesk sources
-
-	git apply res/fdroid/patches/*.patch
 
 	# Generate bridge files using `FLUTTER_BRIDGE_VERSION`, which may differ
 	# from the Flutter version used to compile RustDesk library, and restore
@@ -480,145 +438,17 @@ build)
 	"${ANDROID_NDK_HOME}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip" \
 		"flutter/android/app/src/main/jniLibs/${ANDROID_ABI}"/*
 
-	# Build flutter-jit-release for x86
-
-	if [ "${ANDROID_ABI}" = "x86" ]; then
-		pushd flutter-sdk
-
-		echo "## Sync flutter engine sources"
-		echo "### We need fakeroot because chromium base image is unpacked with weird uid/gid ownership"
-
-		sed -i "s/FLUTTER_VERSION_PLACEHOLDER/${FLUTTER_VERSION}/" .gclient
-
-		export FAKEROOTDONTTRYCHOWN=1
-
-		fakeroot gclient sync
-
-		unset FAKEROOTDONTTRYCHOWN
-
-		pushd src
-
-		echo "## Patch away Google Play dependencies"
-
-		rm \
-			flutter/shell/platform/android/io/flutter/app/FlutterPlayStoreSplitApplication.java \
-			flutter/shell/platform/android/io/flutter/embedding/engine/deferredcomponents/PlayStoreDeferredComponentManager.java flutter/shell/platform/android/io/flutter/embedding/android/FlutterPlayStoreSplitApplication.java
-
-		sed \
-			-i \
-			-e '/PlayStore/d' \
-			flutter/tools/android_lint/project.xml \
-			flutter/shell/platform/android/BUILD.gn
-
-		sed \
-			-i \
-			-e '/com.google.android.play/d' \
-			flutter/tools/androidx/files.json
-
-		echo "## Configure android engine build"
-
-		flutter/tools/gn \
-			--android --android-cpu x86 --runtime-mode=jit_release \
-			--no-goma --no-enable-unittests
-
-		echo "## Perform android engine build"
-
-		ninja -C out/android_jit_release_x86
-
-		echo "## Configure host engine build"
-
-		flutter/tools/gn \
-			--android-cpu x86 --runtime-mode=jit_release \
-			--no-goma --no-enable-unittests
-
-		echo "## Perform android engine build"
-
-		ninja -C out/host_jit_release_x86
-
-		echo "## Rename host engine"
-
-		mv out/host_jit_release_x86 out/host_jit_release
-
-		echo "## Mimic jit_release engine to debug to use with flutter build apk"
-
-		pushd out/android_jit_release_x86
-
-		sed \
-			-e 's/jit_release/debug/' \
-			flutter_embedding_jit_release.maven-metadata.xml \
-			1>flutter_embedding_debug.maven-metadata.xml
-
-		sed \
-			-e 's/jit_release/debug/' \
-			flutter_embedding_jit_release.pom \
-			1>flutter_embedding_debug.pom
-
-		sed \
-			-e 's/jit_release/debug/' \
-			x86_jit_release.maven-metadata.xml \
-			1>x86_debug.maven-metadata.xml
-
-		sed \
-			-e 's/jit_release/debug/' \
-			x86_jit_release.pom \
-			1>x86_debug.pom
-
-		cp -a \
-			flutter_embedding_jit_release-sources.jar \
-			flutter_embedding_debug-sources.jar
-
-		cp -a \
-			flutter_embedding_jit_release.jar \
-			flutter_embedding_debug.jar
-
-		cp -a \
-			x86_jit_release.jar \
-			x86_debug.jar
-
-		popd # out/android_jit_release_x86
-
-		popd # src
-
-		popd # flutter-sdk
-
-		echo "# Clean up intermediate engine files and show free space"
-
-		rm -rf \
-			flutter-sdk/src/out/android_jit_release_x86/obj \
-			flutter-sdk/src/out/host_jit_release/obj
-
-		mv flutter-sdk/src/out flutter-out
-
-		rm -rf flutter-sdk
-
-		mkdir -p flutter-sdk/src/
-
-		mv flutter-out flutter-sdk/src/out
-	fi
-
 	# Build the apk
 
 	pushd flutter
 
-	if [ "${ANDROID_ABI}" = "x86" ]; then
-		flutter build apk \
-			--local-engine-src-path="$(readlink -mf "../flutter-sdk/src")" \
-			--local-engine=android_jit_release_x86 \
-			--debug \
-			--build-number="${VERCODE}" \
-			--build-name="${VERNAME}" \
-			--target-platform "${FLUTTER_TARGET}"
-	else
-		flutter build apk \
-			--release \
-			--build-number="${VERCODE}" \
-			--build-name="${VERNAME}" \
-			--target-platform "${FLUTTER_TARGET}"
-	fi
+	flutter build apk \
+		--release \
+		--build-number="${VERCODE}" \
+		--build-name="${VERNAME}" \
+		--target-platform "${FLUTTER_TARGET}"
 
 	popd # flutter
-
-	rm -rf flutter-sdk
 
 	# Special step for fdroiddata CI builds to remove .gitconfig
 
